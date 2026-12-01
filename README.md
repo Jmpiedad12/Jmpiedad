@@ -29,7 +29,8 @@ tables and RPC functions defined in
 `supabase/migrations/20261127000000_half_hour_booking_starts.sql`. Apply both migrations
 in order before deploying. Reservations are at least one hour long and can end by
 midnight. Start and end times are offered in 30-minute increments from 8:00 AM, and
-half-hour portions are prorated at the court's hourly rate. Configure `SUPABASE_URL`,
+half-hour portions are prorated at the court's hourly rate. Players can reserve dates
+up to two calendar months ahead, using the Asia/Manila calendar. Configure `SUPABASE_URL`,
 `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` in Vercel's server-side
 environment variables; never expose the service-role key to the browser.
 
@@ -49,6 +50,8 @@ Reservation approval/rejection emails use the same SMTP sender. Configure
 `SMTP_USER`, `SMTP_PASS` (a Google App Password), and optionally `SMTP_FROM`, `SMTP_HOST`,
 and `SMTP_PORT` in both environments. Redeploy after changing Vercel environment
 variables. Supabase's SMTP settings are not used by this custom OTP delivery flow.
+New reservation requests are also emailed to active admins who have an email address
+saved to their account profile. Admin booking alerts use these same SMTP settings.
 Reservation SMS notifications still use Twilio environment variables.
 Reservation status updates are saved to each booking and shown in the player reservation
 timeline. Vercel routes `/api/*` requests through the Supabase-backed API function.

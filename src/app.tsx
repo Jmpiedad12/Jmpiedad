@@ -33,6 +33,7 @@ import {
   slotSummary,
 } from './features/reservations/reservations'
 import type { Booking, BookingSlot, ScheduleBlock } from './features/reservations/reservations'
+import { latestBookingDate, manilaToday } from '../shared/booking-window'
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<SignedInUser | null>(null)
@@ -555,7 +556,7 @@ export function App() {
       ['Date', 'Player', 'Sport', 'Court schedule', 'Status', 'Rental rackets', 'Shuttlecocks', 'Total price PHP', 'Amount due now PHP'].map(escapeCsv).join(','),
       ...rows.map((booking) => [
         booking.date,
-        booking.user,
+        booking.playerName || booking.user,
         booking.sport,
         slotSummary(bookingSlots(booking)) || 'Equipment only',
         bookingStatusLabel(booking.status),
@@ -719,10 +720,17 @@ export function App() {
                       const block = scheduleBlocks.find((entry) => entry.date === selectedDate && entry.slots.some((slot) => bookingSlotsOverlap(slot, { courtId: court.id, time })))
                       const selected = selectedBlockSlots.some((slot) => slot.courtId === court.id && slot.time === time)
                       const selectedOverlap = !selected && selectedBlockSlots.some((slot) => bookingSlotsOverlap(slot, { courtId: court.id, time }))
+                      const slotStateClass = block
+                        ? 'blocked'
+                        : reservation
+                          ? `reservation-${reservation.status}`
+                          : selected
+                            ? 'selected'
+                            : 'free'
                       return (
                         <button
                           type="button"
-                          className={`slot ${block ? 'occupied' : occupied ? 'occupied' : selected ? 'selected' : 'free'}`}
+                          className={`slot ${slotStateClass}`}
                           key={`${court.id}-${time}`}
                           disabled={(occupied && !block) || (!block && selectedOverlap)}
                           onClick={() => {
@@ -777,7 +785,7 @@ export function App() {
                 {adminReservations.map((booking) => (
                   <div key={booking.id} className={`reservation-card reservation-card--${booking.status}`}>
                     <div>
-                      <p className="muted">{booking.user}</p>
+                      <p className="muted">{booking.playerName || booking.user}</p>
                       <h3>{courtSummary(bookingSlots(booking)) || 'Equipment only'}</h3>
                       <p>{formatDate(booking.date)}{bookingSlots(booking).length > 0 ? ` · ${slotSummary(bookingSlots(booking))}` : ''} · {booking.sport}</p>
                       {bookingAddOns(booking) ? <p className="muted">{bookingAddOns(booking)}</p> : null}
@@ -865,6 +873,18 @@ export function App() {
               </div>
             </div>
 
+            <details className="booking-guide" id="reservation-guide" open>
+              <summary>How to make a reservation</summary>
+              <ol>
+                <li>Choose your sport and reservation date.</li>
+                <li>Check the availability schedule for free courts and times.</li>
+                <li>In <strong>Choose a start time, end time, and court</strong>, select a start time, end time, and court.</li>
+                <li>For Badminton, optionally add racket rentals or shuttlecocks.</li>
+                <li>Select <strong>Review reservation</strong>, check the payment summary, then confirm your reservation.</li>
+                <li>Wait for an admin to approve the request. Approved reservations are marked in <strong>My reservations</strong>.</li>
+              </ol>
+            </details>
+
             <label className="sport-filter">
               Sport
               <select value={selectedSport} onChange={(e) => {
@@ -884,7 +904,7 @@ export function App() {
 
             <label className="booking-date-picker">
               Day
-              <input type="date" min={addDays(0)} value={selectedDate} onInput={(e) => {
+              <input type="date" min={manilaToday()} max={latestBookingDate()} value={selectedDate} onInput={(e) => {
                 setSelectedDate((e.target as HTMLInputElement).value)
                 setSelectedSlots([])
               }} />
@@ -901,8 +921,8 @@ export function App() {
                 <div className="availability-grid-legend" aria-label="Availability key">
                   <span className="availability-grid-legend-item"><span className="availability-legend-swatch availability-legend-swatch--available" />Available</span>
                   <span className="availability-grid-legend-item"><span className="availability-legend-swatch availability-legend-swatch--pending" />Pending</span>
-                  <span className="availability-grid-legend-item"><span className="availability-legend-swatch availability-legend-swatch--reserved" />Booked or blocked</span>
-                  <span className="availability-grid-legend-item"><span className="availability-legend-swatch availability-legend-swatch--past" />Past</span>
+                  <span className="availability-grid-legend-item"><span className="availability-legend-swatch availability-legend-swatch--reserved" />Approved</span>
+                  <span className="availability-grid-legend-item"><span className="availability-legend-swatch availability-legend-swatch--past" />Blocked or past</span>
                 </div>
                 {availableCourts.length === 0 ? (
                   <p className="empty-state">No courts offer {selectedSport.toLowerCase()}.</p>
@@ -937,7 +957,15 @@ export function App() {
                                     : past
                                       ? 'past'
                                       : 'available'
-                              const cellText = blocked ? 'Blocked' : reservation ? 'Booked' : past ? 'Past' : 'Free'
+                              const cellText = blocked
+                                ? 'Blocked'
+                                : reservation?.status === 'pending'
+                                  ? 'Pending'
+                                  : reservation
+                                    ? 'Approved'
+                                    : past
+                                      ? 'Past'
+                                      : 'Available'
 
                               return (
                                 <td key={court.id}>

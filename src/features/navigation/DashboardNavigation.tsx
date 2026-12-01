@@ -12,6 +12,7 @@ export function DashboardNavigation({ user }: { user: SignedInUser }) {
         </>
       ) : (
         <>
+          <a href="#reservation-guide">How to reserve</a>
           <a href="#player-booking">Book a court</a>
           <a href="#player-reservations">My reservations</a>
         </>

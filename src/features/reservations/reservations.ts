@@ -11,6 +11,7 @@ export type BookingSlot = { courtId: number; time: string; durationMinutes?: num
 export type Booking = {
   id: string
   user: string
+  playerName?: string
   date: string
   courtId?: number | null
   time?: string
@@ -56,7 +57,7 @@ export const bookingSlotsOverlap = (left: BookingSlot, right: BookingSlot) => {
 export const bookingSlotHours = (slot: BookingSlot) => (slot.durationMinutes ?? 60) / 60
 export const slotStatusLabel = (status: string) => ({
   pending: 'Pending approval',
-  confirmed: 'Reserved',
+  confirmed: 'Approved',
   completed: 'Completed',
 }[status] || status)
 

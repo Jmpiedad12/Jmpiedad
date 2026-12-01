@@ -4,7 +4,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { sendSignupOtp, verifySignupOtp } from './api/auth/supabase-auth.ts'
-import { sendEmailNotification } from './api/notifications/email.ts'
+import { notifyAdminsOfNewReservation, sendEmailNotification } from './api/notifications/email.ts'
+import { latestBookingDate, manilaToday } from './shared/booking-window.ts'
 
 const PORT = Number(process.env.AUTH_PORT || 4174)
 const SESSION_DURATION = 8 * 60 * 60 * 1000
@@ -153,17 +154,6 @@ const validBookingDate = (date) => (
   !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) &&
   new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date
 )
-
-const manilaToday = () => {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Manila',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date())
-  const part = (type) => parts.find((item) => item.type === type).value
-  return `${part('year')}-${part('month')}-${part('day')}`
-}
 
 const isFutureBooking = (date, slots) => (
   date >= manilaToday() &&
@@ -433,9 +423,17 @@ const server = createServer(async (request, response) => {
       const session = readSession(request)
       if (!session?.account) return sendJson(response, 401, { error: 'Sign in to view reservations.' })
       const bookings = readBookings()
+      const accounts = session.account.role === 'admin' ? readAccounts() : []
+      const playerNames = new Map(accounts.map((account) => [
+        account.username.toLowerCase(),
+        account.name?.trim() || account.username,
+      ]))
       return sendJson(response, 200, {
         bookings: session.account.role === 'admin'
-          ? bookings
+          ? bookings.map((booking) => ({
+              ...booking,
+              playerName: playerNames.get(booking.user.toLowerCase()) || booking.user,
+            }))
           : bookings.map((booking) => booking.user === session.account.username ? booking : { ...booking, user: '' }),
       })
     }
@@ -459,6 +457,9 @@ const server = createServer(async (request, response) => {
       if (!validBookingDate(date) || !Object.hasOwn(HOURLY_RATES, sport) || !validBookingSlots(slots, sport, true)) {
         return sendJson(response, 400, { error: 'Reservation date, sport, or time slots are invalid.' })
       }
+      if (date > latestBookingDate()) {
+        return sendJson(response, 400, { error: 'Reservations can only be made up to two months in advance.' })
+      }
       if (!isFutureBooking(date, slots)) {
         return sendJson(response, 400, { error: 'Choose a future date and time for your reservation.' })
       }
@@ -475,6 +476,7 @@ const server = createServer(async (request, response) => {
         return sendJson(response, 400, { error: 'Select a court time or a badminton add-on.' })
       }
 
+      const accounts = readAccounts()
       const bookings = readBookings()
       if (hasBookingConflict(bookings, date, slots)) {
         return sendJson(response, 409, { error: 'One or more selected court times were just reserved. Refresh availability and choose another slot.' })
@@ -508,6 +510,7 @@ const server = createServer(async (request, response) => {
       }
       bookings.unshift(booking)
       saveBookings(bookings)
+      await notifyAdminsOfNewReservation(booking, account, accounts)
       return sendJson(response, 201, { booking })
     }
 

@@ -174,7 +174,7 @@ export function AuthenticationView({
 
         <form className="auth-form" onSubmit={onSubmit}>
           <label>
-            Username
+            {mode === 'login' ? (role === 'admin' ? 'Admin username' : 'Username') : 'Username'}
             <input
               type="text"
               autoComplete="username"
@@ -185,7 +185,7 @@ export function AuthenticationView({
               value={form.username}
               onInput={(event) => onFormChange('username', (event.target as HTMLInputElement).value)}
               onBlur={(event) => markSignupField('username', /^[A-Za-z0-9_.-]{3,32}$/.test((event.target as HTMLInputElement).value))}
-              placeholder="playername"
+              placeholder={mode === 'login' ? (role === 'admin' ? 'Enter admin username' : 'Enter username') : 'Create a username'}
             />
           </label>
 
