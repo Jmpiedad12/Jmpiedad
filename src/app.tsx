@@ -210,7 +210,7 @@ export function App() {
   const selectedCourtHours = selectedSlots.reduce((total, slot) => total + bookingSlotHours(slot), 0)
   const totalPayment = hourlyRate * selectedCourtHours + racketRentalTotal + shuttlecockTotal
   const amountDueNow = hourlyRate * selectedCourtHours / 2 + racketRentalTotal + shuttlecockTotal
-  const canReviewOrder = selectedSlots.length > 0 || (selectedSport === 'Badminton' && (racketRentalQuantity > 0 || shuttlecockQuantity > 0))
+  const canReviewReservation = selectedSlots.length > 0 || (selectedSport === 'Badminton' && (racketRentalQuantity > 0 || shuttlecockQuantity > 0))
 
   const slotReservation = (courtId: number, date: string, time: string, durationMinutes = 60) =>
     bookings.find((booking) => (
@@ -1304,7 +1304,7 @@ export function App() {
                   </div>
                 </div>
 
-                <button type="button" className="primary wide" disabled={!canReviewOrder} onClick={handleBookingReview}>Review order</button>
+                <button type="button" className="primary wide" disabled={!canReviewReservation} onClick={handleBookingReview}>Review reservation</button>
               </div>
             </div>
           </section>
@@ -1351,7 +1351,7 @@ export function App() {
               <p className="muted">Submitting creates a reservation request; payment is handled separately. Half of court fees and the full equipment cost are due now.</p>
               {draftReservation.slots.length > 0
                 ? <p>Hourly rate: PHP {HOURLY_RATES[draftReservation.sport as keyof typeof HOURLY_RATES]} per hour.</p>
-                : <p>Equipment-only order; no court booking included.</p>}
+                : <p>Equipment-only reservation; no court booking included.</p>}
               <div className="payment-summary">
                 <span>Courts</span>
                 <strong>{courtSummary(draftReservation.slots) || 'Equipment only'}</strong>
@@ -1383,6 +1383,24 @@ export function App() {
                 <strong>PHP {draftReservation.deposit.toFixed(2)}</strong>
               </div>
 
+              <section className="reservation-payment" aria-labelledby="reservation-payment-title">
+                <h3 id="reservation-payment-title">Pay your down payment</h3>
+                <p>
+                  Pay PHP {draftReservation.deposit.toFixed(2)} by scanning the InstaPay QR code
+                  or using this number in your online payment app:
+                </p>
+                <p className="payment-number">09399502695</p>
+                <img
+                  className="payment-qr"
+                  src="/payment-qr.png"
+                  alt="InstaPay QR code for paying the reservation down payment"
+                />
+                <p className="muted">
+                  Transfer fees may apply. Confirm the recipient details in your payment app.
+                  Payment is handled separately and is not verified by this site.
+                </p>
+              </section>
+
               <div className="payment-buttons">
                 <button className="primary" onClick={submitReservation}>Submit reservation request</button>
                 <button className="secondary" onClick={() => setDraftReservation(null)}>Cancel</button>
@@ -1392,7 +1410,7 @@ export function App() {
           )}
         </main>
       )}
-      {canReviewOrder && !draftReservation ? (
+      {canReviewReservation && !draftReservation ? (
         <div className="quick-booking-bar" role="region" aria-label="Booking total">
           <div className="quick-booking-total" aria-live="polite">
             <span>Amount due now · total PHP {totalPayment.toFixed(2)}</span>

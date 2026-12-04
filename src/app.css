@@ -778,6 +778,38 @@ select {
   border-radius: 12px;
 }
 
+.reservation-payment {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid #e5e5e5;
+  border-radius: 12px;
+  text-align: center;
+}
+
+.reservation-payment h3 {
+  margin: 0 0 0.5rem;
+}
+
+.reservation-payment p {
+  margin: 0.5rem 0;
+}
+
+.payment-number {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.payment-qr {
+  display: block;
+  width: min(100%, 280px);
+  max-height: 340px;
+  margin: 0.75rem auto;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+}
+
 .payment-buttons {
   display: flex;
   gap: 0.8rem;
