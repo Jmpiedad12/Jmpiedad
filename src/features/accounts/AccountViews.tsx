@@ -71,6 +71,7 @@ export function AccountProfileView({ profile, error, message, onChange, onSubmit
 
 type AuthenticationViewProps = {
   mode: AuthMode
+  forgotPassword: boolean
   role: AccountRole
   registrationRole: AccountRole
   adminLimit: number
@@ -79,9 +80,23 @@ type AuthenticationViewProps = {
   showPassword: boolean
   otpSent: boolean
   otpMessage: string
+  resetEmail: string
+  resetOtp: string
+  resetOtpSent: boolean
+  resetVerified: boolean
+  resetPassword: string
+  resetPasswordConfirm: string
+  resetMessage: string
+  resetError: string
   error: string
   notice: string
   onRegistrationRoleChange: (role: AccountRole) => void
+  onForgotPassword: () => void
+  onCancelPasswordReset: () => void
+  onRequestPasswordResetCode: () => void
+  onVerifyPasswordResetCode: () => void
+  onPasswordResetSubmit: (event: Event) => void
+  onPasswordResetChange: (field: 'email' | 'otp' | 'password' | 'confirmPassword', value: string) => void
   onFormChange: (field: keyof AuthForm, value: string) => void
   onPasswordToggle: () => void
   onGenerateOtp: () => void
@@ -90,6 +105,7 @@ type AuthenticationViewProps = {
 
 export function AuthenticationView({
   mode,
+  forgotPassword,
   role,
   registrationRole,
   adminLimit,
@@ -98,9 +114,23 @@ export function AuthenticationView({
   showPassword,
   otpSent,
   otpMessage,
+  resetEmail,
+  resetOtp,
+  resetOtpSent,
+  resetVerified,
+  resetPassword,
+  resetPasswordConfirm,
+  resetMessage,
+  resetError,
   error,
   notice,
   onRegistrationRoleChange,
+  onForgotPassword,
+  onCancelPasswordReset,
+  onRequestPasswordResetCode,
+  onVerifyPasswordResetCode,
+  onPasswordResetSubmit,
+  onPasswordResetChange,
   onFormChange,
   onPasswordToggle,
   onGenerateOtp,
@@ -138,13 +168,98 @@ export function AuthenticationView({
   return (
     <main className="auth-layout" id="main-content">
       <section className="auth-panel">
-        <h2>{mode === 'login' ? `${role === 'admin' ? 'Admin' : 'Player'} login` : registrationRole === 'admin' ? 'Request admin account' : 'Create account'}</h2>
-        <p>{mode === 'login'
+        <h2>{forgotPassword
+          ? 'Reset your password'
+          : mode === 'login'
+            ? `${role === 'admin' ? 'Admin' : 'Player'} login`
+            : registrationRole === 'admin' ? 'Request admin account' : 'Create account'}</h2>
+        <p>{forgotPassword
+          ? 'Get a six-digit code by email. Verify the code before choosing a new password.'
+          : mode === 'login'
           ? 'Log in with your username and password.'
           : registrationRole === 'admin'
             ? `Admin requests need approval from an existing admin. The limit is ${adminLimit} admin accounts.`
             : 'Create an account with your username, password and verified contact.'}</p>
 
+        {forgotPassword ? (
+          <form className="auth-form" onSubmit={onPasswordResetSubmit}>
+            <label>
+              Email address
+              <input
+                type="email"
+                autoComplete="email"
+                required
+                value={resetEmail}
+                onInput={(event) => onPasswordResetChange('email', (event.target as HTMLInputElement).value)}
+                placeholder="Email linked to your account"
+              />
+            </label>
+            <div className="otp-row">
+              <button type="button" className="secondary" onClick={onRequestPasswordResetCode} disabled={isSubmitting}>
+                {resetOtpSent ? 'Send another code' : 'Email me a reset code'}
+              </button>
+            </div>
+            {resetOtpSent && !resetVerified ? (
+              <>
+                <label>
+                  Six-digit email code
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    required
+                    value={resetOtp}
+                    onInput={(event) => onPasswordResetChange('otp', (event.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                  />
+                </label>
+                <button type="button" className="secondary wide" onClick={onVerifyPasswordResetCode} disabled={isSubmitting}>
+                  {isSubmitting ? 'Verifying code...' : 'Verify code'}
+                </button>
+              </>
+            ) : null}
+            {resetVerified ? (
+              <>
+                <label>
+                  New password
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={10}
+                    required
+                    value={resetPassword}
+                    onInput={(event) => onPasswordResetChange('password', (event.target as HTMLInputElement).value)}
+                    placeholder="At least 10 characters"
+                  />
+                  <small className="muted">Use at least 10 characters and include at least 1 letter and 1 number.</small>
+                </label>
+                <label>
+                  Confirm new password
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={10}
+                    required
+                    value={resetPasswordConfirm}
+                    onInput={(event) => onPasswordResetChange('confirmPassword', (event.target as HTMLInputElement).value)}
+                    placeholder="Enter the new password again"
+                  />
+                </label>
+                <button type="submit" className="primary wide" disabled={isSubmitting}>
+                  {isSubmitting ? 'Updating password...' : 'Update password'}
+                </button>
+              </>
+            ) : null}
+            {resetError ? <p className="auth-error" role="alert">{resetError}</p> : null}
+            {resetMessage ? <p className="auth-notice" role="status">{resetMessage}</p> : null}
+            <button type="button" className="text-button" onClick={onCancelPasswordReset}>
+              Back to sign in
+            </button>
+          </form>
+        ) : (
+          <>
         {mode === 'signup' && (
           <div className="role-switch" aria-label="Account type">
             <button type="button" className={registrationRole === 'player' ? 'primary' : 'secondary'} onClick={() => onRegistrationRoleChange('player')}>Player Account</button>
@@ -300,7 +415,14 @@ export function AuthenticationView({
           <button type="submit" className="primary wide" disabled={isSubmitting}>
             {isSubmitting ? (mode === 'login' ? 'Signing in...' : 'Signing up...') : mode === 'login' ? 'Login' : 'Create account'}
           </button>
+          {mode === 'login' ? (
+            <button type="button" className="text-button" onClick={onForgotPassword}>
+              Forgot password?
+            </button>
+          ) : null}
         </form>
+          </>
+        )}
       </section>
 
       <aside className="info-panel">

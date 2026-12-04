@@ -410,6 +410,19 @@ select {
   font-size: 0.9rem;
 }
 
+.text-button {
+  justify-self: center;
+  padding: 0.3rem;
+  background: transparent;
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.text-button:hover {
+  text-decoration: underline;
+  transform: none;
+}
+
 .primary,
 .secondary {
   display: inline-flex;
@@ -1415,10 +1428,10 @@ a:focus-visible {
 
 .status-timeline {
   display: grid;
-  gap: 0.6rem;
+  gap: 0.55rem;
   margin: 0.75rem 0 0;
-  padding: 0 0 0 1rem;
-  border-left: 2px solid #fecaca;
+  padding: 0 0 0 1.15rem;
+  border-left: 2px solid #cbd5e1;
   list-style: none;
 }
 
@@ -1426,38 +1439,46 @@ a:focus-visible {
   position: relative;
   display: grid;
   gap: 0.1rem;
+  min-height: 2.15rem;
   color: #404040;
 }
 
 .timeline-step::before {
   position: absolute;
   top: 0.35rem;
-  left: -1.35rem;
+  left: -1.55rem;
   width: 0.55rem;
   height: 0.55rem;
+  border: 2px solid #f8fafc;
   border-radius: 50%;
-  background: #dc2626;
+  background: #94a3b8;
+  box-shadow: 0 0 0 1px #94a3b8;
   content: '';
 }
 
-.timeline-step.pending::before {
+.timeline-step.pending.is-reached::before {
   background: #eab308;
+  box-shadow: 0 0 0 1px #eab308;
 }
 
-.timeline-step.confirmed::before {
+.timeline-step.confirmed.is-reached::before {
   background: #22c55e;
+  box-shadow: 0 0 0 1px #22c55e;
 }
 
-.timeline-step.rejected::before {
+.timeline-step.rejected.is-reached::before {
   background: #dc2626;
+  box-shadow: 0 0 0 1px #dc2626;
 }
 
-.timeline-step.completed::before {
+.timeline-step.completed.is-reached::before {
   background: #22c55e;
+  box-shadow: 0 0 0 1px #22c55e;
 }
 
-.timeline-step.cancelled::before {
+.timeline-step.cancelled.is-reached::before {
   background: #dc2626;
+  box-shadow: 0 0 0 1px #dc2626;
 }
 
 .timeline-step strong {
@@ -1473,21 +1494,27 @@ a:focus-visible {
   text-transform: capitalize;
 }
 
-.timeline-step.pending strong {
+.timeline-step:not(.is-reached) strong {
+  color: #94a3b8;
+  border-color: #e2e8f0;
+  background: #f8fafc;
+}
+
+.timeline-step.pending.is-reached strong {
   color: #a16207;
   border-color: #fcd34d;
   background: #fef3c7;
 }
 
-.timeline-step.confirmed strong,
-.timeline-step.completed strong {
+.timeline-step.confirmed.is-reached strong,
+.timeline-step.completed.is-reached strong {
   color: #15803d;
   border-color: #86efac;
   background: #dcfce7;
 }
 
-.timeline-step.rejected strong,
-.timeline-step.cancelled strong {
+.timeline-step.rejected.is-reached strong,
+.timeline-step.cancelled.is-reached strong {
   color: #b91c1c;
   border-color: #fca5a5;
   background: #fee2e2;

@@ -52,6 +52,15 @@ export function App() {
   const [otpMessage, setOtpMessage] = useState('')
   const [authError, setAuthError] = useState('')
   const [authNotice, setAuthNotice] = useState('')
+  const [forgotPassword, setForgotPassword] = useState(false)
+  const [resetEmail, setResetEmail] = useState('')
+  const [resetOtp, setResetOtp] = useState('')
+  const [resetOtpSent, setResetOtpSent] = useState(false)
+  const [resetToken, setResetToken] = useState('')
+  const [resetPassword, setResetPassword] = useState('')
+  const [resetPasswordConfirm, setResetPasswordConfirm] = useState('')
+  const [resetMessage, setResetMessage] = useState('')
+  const [resetError, setResetError] = useState('')
   const [adminRequests, setAdminRequests] = useState<{ username: string; contact: string }[]>([])
   const [adminCount, setAdminCount] = useState(0)
   const [adminLimit, setAdminLimit] = useState(5)
@@ -72,6 +81,7 @@ export function App() {
     }
   })
   const [selectedDate, setSelectedDate] = useState(addDays(0))
+  const [bookingDateError, setBookingDateError] = useState('')
   const [selectedSport, setSelectedSport] = useState('Pickleball')
   const [selectedSlots, setSelectedSlots] = useState<BookingSlot[]>([])
   const [reservationStartTime, setReservationStartTime] = useState('')
@@ -272,7 +282,139 @@ export function App() {
     }
   }
 
+  const openPasswordReset = () => {
+    setForgotPassword(true)
+    setResetEmail('')
+    setResetOtp('')
+    setResetOtpSent(false)
+    setResetToken('')
+    setResetPassword('')
+    setResetPasswordConfirm('')
+    setResetMessage('')
+    setResetError('')
+    setAuthError('')
+    setAuthNotice('')
+  }
+
+  const closePasswordReset = () => {
+    setForgotPassword(false)
+    setResetEmail('')
+    setResetOtp('')
+    setResetOtpSent(false)
+    setResetToken('')
+    setResetPassword('')
+    setResetPasswordConfirm('')
+    setResetMessage('')
+    setResetError('')
+  }
+
+  const requestPasswordResetCode = async () => {
+    setResetError('')
+    setResetMessage('')
+    setResetOtpSent(false)
+    setResetToken('')
+    setResetPassword('')
+    setResetPasswordConfirm('')
+    const email = resetEmail.trim().toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setResetError('Enter a valid email address.')
+      return
+    }
+
+    setIsAuthSubmitting(true)
+    setResetMessage('Sending reset code...')
+    try {
+      const response = await fetch('/api/auth/password-reset/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Could not send a reset code.')
+      setResetEmail(email)
+      setResetOtp('')
+      setResetToken('')
+      setResetPassword('')
+      setResetPasswordConfirm('')
+      setResetOtpSent(true)
+      setResetMessage(result.message)
+    } catch (error) {
+      setResetMessage('')
+      setResetError(error instanceof Error ? error.message : 'Could not send a reset code.')
+    } finally {
+      setIsAuthSubmitting(false)
+    }
+  }
+
+  const verifyPasswordResetCode = async () => {
+    setResetError('')
+    setResetMessage('')
+    if (!/^\d{6}$/.test(resetOtp)) {
+      setResetError('Enter the six-digit code sent to your email.')
+      return
+    }
+
+    setIsAuthSubmitting(true)
+    try {
+      const response = await fetch('/api/auth/password-reset/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: resetEmail.trim().toLowerCase(), code: resetOtp }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Could not verify the reset code.')
+      setResetToken(result.resetToken)
+      setResetMessage('Email verified. You can now set a new password.')
+    } catch (error) {
+      setResetError(error instanceof Error ? error.message : 'Could not verify the reset code.')
+    } finally {
+      setIsAuthSubmitting(false)
+    }
+  }
+
+  const completePasswordReset = async (event: Event) => {
+    event.preventDefault()
+    setResetError('')
+    setResetMessage('')
+    if (!resetToken) {
+      setResetError('Verify the email code before setting a new password.')
+      return
+    }
+    if (resetPassword.length < 10 || !/[A-Za-z]/.test(resetPassword) || !/\d/.test(resetPassword)) {
+      setResetError('Use a password with at least 10 characters, 1 letter, and 1 number.')
+      return
+    }
+    if (resetPassword !== resetPasswordConfirm) {
+      setResetError('The passwords do not match.')
+      return
+    }
+
+    setIsAuthSubmitting(true)
+    try {
+      const response = await fetch('/api/auth/password-reset/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: resetEmail.trim().toLowerCase(),
+          resetToken,
+          password: resetPassword,
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Could not update the password.')
+      closePasswordReset()
+      setAuthForm(defaultAuth)
+      setAuthError('')
+      setAuthNotice(result.message)
+    } catch (error) {
+      setResetError(error instanceof Error ? error.message : 'Could not update the password.')
+    } finally {
+      setIsAuthSubmitting(false)
+    }
+  }
+
   const changeAuthMode = (mode: 'login' | 'signup') => {
+    closePasswordReset()
     setAuthMode(mode)
     if (mode === 'signup') setAuthRole('player')
     setRegistrationRole('player')
@@ -667,6 +809,7 @@ export function App() {
       ) : !currentUser ? (
         <AuthenticationView
           mode={authMode}
+          forgotPassword={forgotPassword}
           role={authRole}
           registrationRole={registrationRole}
           adminLimit={adminLimit}
@@ -675,9 +818,41 @@ export function App() {
           showPassword={showPassword}
           otpSent={otpSent}
           otpMessage={otpMessage}
+          resetEmail={resetEmail}
+          resetOtp={resetOtp}
+          resetOtpSent={resetOtpSent}
+          resetVerified={Boolean(resetToken)}
+          resetPassword={resetPassword}
+          resetPasswordConfirm={resetPasswordConfirm}
+          resetMessage={resetMessage}
+          resetError={resetError}
           error={authError}
           notice={authNotice}
           onRegistrationRoleChange={setRegistrationRole}
+          onForgotPassword={openPasswordReset}
+          onCancelPasswordReset={closePasswordReset}
+          onRequestPasswordResetCode={() => void requestPasswordResetCode()}
+          onVerifyPasswordResetCode={() => void verifyPasswordResetCode()}
+          onPasswordResetSubmit={(event) => void completePasswordReset(event)}
+          onPasswordResetChange={(field, value) => {
+            if (field === 'email') {
+              setResetEmail(value)
+              setResetOtp('')
+              setResetOtpSent(false)
+              setResetToken('')
+              setResetPassword('')
+              setResetPasswordConfirm('')
+              setResetMessage('')
+              setResetError('')
+            } else if (field === 'otp') {
+              setResetOtp(value)
+              setResetToken('')
+            } else if (field === 'password') {
+              setResetPassword(value)
+            } else {
+              setResetPasswordConfirm(value)
+            }
+          }}
           onFormChange={(field, value) => {
             setAuthForm((previous) => ({
               ...previous,
@@ -905,10 +1080,18 @@ export function App() {
             <label className="booking-date-picker">
               Day
               <input type="date" min={manilaToday()} max={latestBookingDate()} value={selectedDate} onInput={(e) => {
-                setSelectedDate((e.target as HTMLInputElement).value)
+                const input = e.target as HTMLInputElement
+                if (input.value > latestBookingDate()) {
+                  input.value = selectedDate
+                  setBookingDateError('Choose a date within the next two months.')
+                  return
+                }
+                setBookingDateError('')
+                setSelectedDate(input.value)
                 setSelectedSlots([])
               }} />
             </label>
+            {bookingDateError ? <p className="auth-error" role="alert">{bookingDateError}</p> : null}
 
             {bookingSyncNotice ? <p className="auth-error" role="status">{bookingSyncNotice}</p> : null}
 

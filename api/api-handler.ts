@@ -1,6 +1,6 @@
 /// <reference types="node" />
 
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Buffer } from 'node:buffer'
 import { getAccounts, saveAccounts, supabase } from './auth/supabase.js'
@@ -61,6 +61,13 @@ type Account = {
   [key: string]: unknown
 }
 type Session = { token: string; account: Account }
+type PasswordResetChallenge = {
+  codeHash: string
+  expiresAt: number
+  attempts: number
+  resetTokenHash?: string
+  resetTokenExpiresAt?: number
+}
 
 const parseJson = (value: unknown) => typeof value === 'string' ? JSON.parse(value) : value
 
@@ -185,6 +192,47 @@ const hashPassword = (password: string, salt = randomBytes(16).toString('hex')) 
   salt,
   hash: scryptSync(password, salt, 64).toString('hex'),
 })
+
+const passwordResetChallengeKey = (email: string) => (
+  `password-reset-${createHash('sha256').update(email).digest('hex')}`
+)
+const hashResetValue = (value: string) => createHash('sha256').update(value).digest('hex')
+const matchesResetValue = (value: string, expectedHash: string) => {
+  if (!/^[\da-f]{64}$/i.test(expectedHash)) return false
+  const actual = Buffer.from(hashResetValue(value), 'hex')
+  const expected = Buffer.from(expectedHash, 'hex')
+  return actual.length === expected.length && timingSafeEqual(actual, expected)
+}
+
+const readPasswordResetChallenge = async (email: string): Promise<PasswordResetChallenge | null> => {
+  const { data, error } = await supabase
+    .from('app_data')
+    .select('value')
+    .eq('key', passwordResetChallengeKey(email))
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  const challenge = parseJson(data.value) as PasswordResetChallenge
+  return challenge && typeof challenge === 'object' ? challenge : null
+}
+
+const savePasswordResetChallenge = async (email: string, challenge: PasswordResetChallenge) => {
+  const { error } = await supabase
+    .from('app_data')
+    .upsert(
+      { key: passwordResetChallengeKey(email), value: JSON.stringify(challenge) },
+      { onConflict: 'key' },
+    )
+  if (error) throw error
+}
+
+const deletePasswordResetChallenge = async (email: string) => {
+  const { error } = await supabase
+    .from('app_data')
+    .delete()
+    .eq('key', passwordResetChallengeKey(email))
+  if (error) throw error
+}
 
 const publicAccount = (account: Account) => ({
   username: account.username,
@@ -745,6 +793,118 @@ const handler = async (request: IncomingMessage, response: ServerResponse) => {
       Object.assign(accounts[accountIndex], { name, birthdate, phone, email })
       await saveAccounts(accounts)
       return sendJson(response, 200, { user: publicAccount(accounts[accountIndex]) })
+    }
+
+    if (route === 'POST /api/auth/password-reset/request') {
+      const body = await readBody(request)
+      const email = normalizeContact(String(body.email || ''))
+      if (!isEmail(email)) return sendJson(response, 400, { error: 'Enter a valid email address.' })
+      if (!await allowAttempt(request, `password-reset-request:${email}`, 3, 60 * 60 * 1000)) {
+        return sendJson(response, 429, { error: 'Too many reset code requests. Try again later.' })
+      }
+
+      const accounts = await readAccounts()
+      const account = accounts.find((item) => (
+        ['player', 'admin'].includes(item.role) &&
+        normalizeContact(item.email || (item.contact?.includes('@') ? item.contact : '')) === email
+      ))
+      if (account) {
+        const code = String(randomInt(100000, 1_000_000))
+        await savePasswordResetChallenge(email, {
+          codeHash: hashResetValue(code),
+          expiresAt: Date.now() + 10 * 60 * 1000,
+          attempts: 0,
+        })
+        await sendEmailNotification(
+          email,
+          'Your Red Court password reset code',
+          `Your six-digit Red Court password reset code is ${code}. It expires in 10 minutes. If you did not request this, you can ignore this email.`,
+        )
+      }
+      return sendJson(response, 200, { message: 'If an account exists for this email, a reset code has been sent.' })
+    }
+
+    if (route === 'POST /api/auth/password-reset/verify') {
+      const body = await readBody(request)
+      const email = normalizeContact(String(body.email || ''))
+      const code = String(body.code || '')
+      if (!isEmail(email) || !/^\d{6}$/.test(code)) {
+        return sendJson(response, 400, { error: 'Enter a valid email address and six-digit code.' })
+      }
+      if (!await allowAttempt(request, `password-reset-verify:${email}`, 10, 15 * 60 * 1000)) {
+        return sendJson(response, 429, { error: 'Too many code attempts. Request a new reset code later.' })
+      }
+
+      const challenge = await readPasswordResetChallenge(email)
+      if (!challenge || challenge.expiresAt <= Date.now() || challenge.resetTokenHash) {
+        await deletePasswordResetChallenge(email)
+        return sendJson(response, 400, { error: 'The reset code is invalid or expired. Request a new code.' })
+      }
+      if (challenge.attempts >= 5) {
+        await deletePasswordResetChallenge(email)
+        return sendJson(response, 429, { error: 'Too many incorrect codes. Request a new reset code.' })
+      }
+      if (!matchesResetValue(code, challenge.codeHash)) {
+        challenge.attempts += 1
+        if (challenge.attempts >= 5) await deletePasswordResetChallenge(email)
+        else await savePasswordResetChallenge(email, challenge)
+        return sendJson(response, 400, { error: 'The reset code is incorrect or expired.' })
+      }
+
+      const resetToken = randomBytes(32).toString('hex')
+      challenge.codeHash = ''
+      challenge.resetTokenHash = hashResetValue(resetToken)
+      challenge.resetTokenExpiresAt = Date.now() + 10 * 60 * 1000
+      challenge.expiresAt = challenge.resetTokenExpiresAt
+      await savePasswordResetChallenge(email, challenge)
+      return sendJson(response, 200, { resetToken })
+    }
+
+    if (route === 'POST /api/auth/password-reset/complete') {
+      const body = await readBody(request)
+      const email = normalizeContact(String(body.email || ''))
+      const resetToken = String(body.resetToken || '')
+      const password = String(body.password || '')
+      if (!isEmail(email) || !resetToken) {
+        return sendJson(response, 400, { error: 'Verify your reset code before setting a new password.' })
+      }
+      if (password.length < 10 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+        return sendJson(response, 400, { error: 'Password must be at least 10 characters and contain at least 1 letter and 1 number.' })
+      }
+      if (!await allowAttempt(request, `password-reset-complete:${email}`, 5, 15 * 60 * 1000)) {
+        return sendJson(response, 429, { error: 'Too many password reset attempts. Try again later.' })
+      }
+
+      const challenge = await readPasswordResetChallenge(email)
+      if (
+        !challenge?.resetTokenHash ||
+        !challenge.resetTokenExpiresAt ||
+        challenge.resetTokenExpiresAt <= Date.now() ||
+        !matchesResetValue(resetToken, challenge.resetTokenHash)
+      ) {
+        return sendJson(response, 400, { error: 'Your code verification expired. Verify a new reset code.' })
+      }
+
+      const accounts = await readAccounts()
+      const accountIndex = accounts.findIndex((item) => (
+        ['player', 'admin'].includes(item.role) &&
+        normalizeContact(item.email || (item.contact?.includes('@') ? item.contact : '')) === email
+      ))
+      if (accountIndex === -1) {
+        await deletePasswordResetChallenge(email)
+        return sendJson(response, 400, { error: 'Your code verification expired. Request a new reset code.' })
+      }
+
+      Object.assign(accounts[accountIndex], hashPassword(password))
+      await saveAccounts(accounts)
+      await deletePasswordResetChallenge(email)
+      const { error: sessionError } = await supabase
+        .from('app_sessions')
+        .delete()
+        .eq('username', accounts[accountIndex].username)
+        .eq('role', accounts[accountIndex].role)
+      if (sessionError) throw sessionError
+      return sendJson(response, 200, { message: 'Password updated. You can now sign in with your new password.' })
     }
 
     if (route === 'POST /api/auth/otp') {
