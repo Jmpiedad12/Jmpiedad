@@ -4,13 +4,25 @@ import type { AccountProfile, AccountRole, AuthForm, AuthMode } from './account'
 
 type AccountProfileViewProps = {
   profile: AccountProfile
+  canDeleteAccount: boolean
+  isDeletingAccount: boolean
   error: string
   message: string
   onChange: (field: keyof AccountProfile, value: string) => void
   onSubmit: (event: Event) => void
+  onDeleteAccount: () => void
 }
 
-export function AccountProfileView({ profile, error, message, onChange, onSubmit }: AccountProfileViewProps) {
+export function AccountProfileView({
+  profile,
+  canDeleteAccount,
+  isDeletingAccount,
+  error,
+  message,
+  onChange,
+  onSubmit,
+  onDeleteAccount,
+}: AccountProfileViewProps) {
   return (
     <main className="profile-layout">
       <section className="panel profile-panel" id="main-content">
@@ -64,6 +76,20 @@ export function AccountProfileView({ profile, error, message, onChange, onSubmit
           {message ? <p className="auth-notice" role="status">{message}</p> : null}
           <button type="submit" className="primary wide">Save account details</button>
         </form>
+        {canDeleteAccount ? (
+          <div className="delete-account-section">
+            <h3>Delete admin account</h3>
+            <p className="muted">Your reservations will remain. The system requires at least one active admin account.</p>
+            <button
+              type="button"
+              className="secondary danger"
+              disabled={isDeletingAccount}
+              onClick={onDeleteAccount}
+            >
+              {isDeletingAccount ? 'Deleting account…' : 'Delete my admin account'}
+            </button>
+          </div>
+        ) : null}
       </section>
     </main>
   )

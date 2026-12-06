@@ -34,6 +34,7 @@ import {
 } from './features/reservations/reservations'
 import type { Booking, BookingSlot, ScheduleBlock } from './features/reservations/reservations'
 import { latestBookingDate, manilaToday } from '../shared/booking-window'
+import { PAYMENT_PROOF_MAX_BYTES } from '../shared/payment-details'
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<SignedInUser | null>(null)
@@ -65,6 +66,13 @@ export function App() {
   const [adminCount, setAdminCount] = useState(0)
   const [adminLimit, setAdminLimit] = useState(5)
   const [adminRequestError, setAdminRequestError] = useState('')
+  const [paymentQrImage, setPaymentQrImage] = useState<string | null>(null)
+  const [paymentQrLoaded, setPaymentQrLoaded] = useState(false)
+  const [paymentQrError, setPaymentQrError] = useState('')
+  const [pendingPaymentQrImage, setPendingPaymentQrImage] = useState<string | null>(null)
+  const [pendingPaymentQrFileName, setPendingPaymentQrFileName] = useState('')
+  const [isSavingPaymentQr, setIsSavingPaymentQr] = useState(false)
+  const [isDeletingAdminAccount, setIsDeletingAdminAccount] = useState(false)
   const [bookingSyncNotice, setBookingSyncNotice] = useState('')
   const [scheduleBlocks, setScheduleBlocks] = useState<ScheduleBlock[]>([])
   const [selectedBlockSlots, setSelectedBlockSlots] = useState<BookingSlot[]>([])
@@ -89,6 +97,12 @@ export function App() {
   const [reservationCourtId, setReservationCourtId] = useState<number | ''>('')
   const [racketRentalQuantity, setRacketRentalQuantity] = useState(0)
   const [shuttlecockQuantity, setShuttlecockQuantity] = useState(0)
+  const [paymentBank, setPaymentBank] = useState('')
+  const [paymentReference, setPaymentReference] = useState('')
+  const [paymentProof, setPaymentProof] = useState('')
+  const [paymentProofFileName, setPaymentProofFileName] = useState('')
+  const [paymentProofError, setPaymentProofError] = useState('')
+  const [isSubmittingReservation, setIsSubmittingReservation] = useState(false)
   const [draftReservation, setDraftReservation] = useState<null | {
     slots: BookingSlot[]
     date: string
@@ -110,6 +124,27 @@ export function App() {
         }
       })
       .catch(() => undefined)
+
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    fetch('/api/payment-qr')
+      .then(async (response) => {
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error || 'Could not load the payment QR code.')
+        return result
+      })
+      .then((result) => {
+        if (active) setPaymentQrImage(result.qrImage)
+      })
+      .catch((error) => {
+        if (active) setPaymentQrError(error instanceof Error ? error.message : 'Could not load the payment QR code.')
+      })
+      .finally(() => {
+        if (active) setPaymentQrLoaded(true)
+      })
 
     return () => { active = false }
   }, [])
@@ -512,6 +547,11 @@ export function App() {
     setIsManagingAccount(false)
     setResumeBookingReview(false)
     setDraftReservation(null)
+    setPaymentBank('')
+    setPaymentReference('')
+    setPaymentProof('')
+    setPaymentProofFileName('')
+    setPaymentProofError('')
     setSelectedSlots([])
     setRacketRentalQuantity(0)
     setShuttlecockQuantity(0)
@@ -537,6 +577,90 @@ export function App() {
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : 'Could not save account details.')
     }
+  }
+
+  const handleDeleteAdminAccount = async () => {
+    if (currentUser?.role !== 'admin' || isDeletingAdminAccount) return
+    const confirmed = window.confirm(
+      'Delete your admin account? This cannot be undone. Your reservations will remain, and at least one active admin must remain.',
+    )
+    if (!confirmed) return
+
+    setProfileError('')
+    setIsDeletingAdminAccount(true)
+    try {
+      const response = await fetch('/api/auth/account', { method: 'DELETE' })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Could not delete the admin account.')
+      setCurrentUser(null)
+      setAccountProfile(emptyAccountProfile)
+      setIsManagingAccount(false)
+      setAuthMode('login')
+      setAuthRole('admin')
+      setAuthNotice('Your admin account was deleted. Sign in with another active admin account.')
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : 'Could not delete the admin account.')
+    } finally {
+      setIsDeletingAdminAccount(false)
+    }
+  }
+
+  const handlePaymentQrFileChange = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement
+    const file = input.files?.[0]
+    setPendingPaymentQrImage(null)
+    setPendingPaymentQrFileName('')
+    setPaymentQrError('')
+    if (!file) return
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      input.value = ''
+      setPaymentQrError('Choose a PNG, JPEG, or WebP QR code image.')
+      return
+    }
+    if (file.size > PAYMENT_PROOF_MAX_BYTES) {
+      input.value = ''
+      setPaymentQrError('The QR code image must be no larger than 2 MB.')
+      return
+    }
+
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        setPaymentQrError('Could not read the QR code image. Please choose it again.')
+        return
+      }
+      setPendingPaymentQrImage(reader.result)
+      setPendingPaymentQrFileName(file.name)
+    }
+    reader.onerror = () => setPaymentQrError('Could not read the QR code image. Please choose it again.')
+    reader.readAsDataURL(file)
+  }
+
+  const updatePaymentQr = async (qrImage: string | null) => {
+    setPaymentQrError('')
+    setIsSavingPaymentQr(true)
+    try {
+      const response = await fetch('/api/admin/payment-qr', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ qrImage }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Could not update the payment QR code.')
+      setPaymentQrImage(result.qrImage)
+      setPaymentQrLoaded(true)
+      setPendingPaymentQrImage(null)
+      setPendingPaymentQrFileName('')
+    } catch (error) {
+      setPaymentQrError(error instanceof Error ? error.message : 'Could not update the payment QR code.')
+    } finally {
+      setIsSavingPaymentQr(false)
+    }
+  }
+
+  const handleRemovePaymentQr = () => {
+    if (!window.confirm('Remove the payment QR code? Players will no longer see a QR image in payment review.')) return
+    void updatePaymentQr(null)
   }
 
   // Increment 4: reservation creation, payment review, and cancellation.
@@ -575,6 +699,11 @@ export function App() {
     const totalPrice = courtTotal + equipmentTotal
     const deposit = courtTotal / 2 + equipmentTotal
 
+    setPaymentBank('')
+    setPaymentReference('')
+    setPaymentProof('')
+    setPaymentProofFileName('')
+    setPaymentProofError('')
     setDraftReservation({
       slots,
       date: selectedDate,
@@ -596,10 +725,55 @@ export function App() {
     handleBookingReview()
   }, [resumeBookingReview, currentUser])
 
+  const handlePaymentProofChange = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement
+    const file = input.files?.[0]
+    setPaymentProof('')
+    setPaymentProofFileName('')
+    setPaymentProofError('')
+    if (!file) return
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      input.value = ''
+      setPaymentProofError('Choose a PNG, JPEG, or WebP screenshot.')
+      return
+    }
+    if (file.size > PAYMENT_PROOF_MAX_BYTES) {
+      input.value = ''
+      setPaymentProofError('The payment screenshot must be no larger than 2 MB.')
+      return
+    }
+
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        setPaymentProofError('Could not read the payment screenshot. Please choose it again.')
+        return
+      }
+      setPaymentProof(reader.result)
+      setPaymentProofFileName(file.name)
+    }
+    reader.onerror = () => setPaymentProofError('Could not read the payment screenshot. Please choose it again.')
+    reader.readAsDataURL(file)
+  }
+
+  const closeBookingReview = () => {
+    setDraftReservation(null)
+    setPaymentBank('')
+    setPaymentReference('')
+    setPaymentProof('')
+    setPaymentProofFileName('')
+    setPaymentProofError('')
+  }
+
   const submitReservation = async () => {
     if (!draftReservation || !currentUser) return
+    if (!paymentBank.trim() || !paymentReference.trim() || !paymentProof) {
+      setPaymentProofError('Enter the bank name and reference number, and attach your payment screenshot.')
+      return
+    }
 
     try {
+      setIsSubmittingReservation(true)
       const response = await fetch('/api/bookings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -609,12 +783,20 @@ export function App() {
           sport: draftReservation.sport,
           racketRentalQuantity: draftReservation.racketRentalQuantity,
           shuttlecockQuantity: draftReservation.shuttlecockQuantity,
+          paymentBank,
+          paymentReference,
+          paymentProof,
         }),
       })
       const result = await response.json()
       if (!response.ok) {
         if (response.status === 401) {
           setDraftReservation(null)
+          setPaymentBank('')
+          setPaymentReference('')
+          setPaymentProof('')
+          setPaymentProofFileName('')
+          setPaymentProofError('')
           setCurrentUser(null)
           setIsManagingAccount(false)
           setAuthMode('login')
@@ -634,10 +816,12 @@ export function App() {
       setSelectedSlots([])
       setRacketRentalQuantity(0)
       setShuttlecockQuantity(0)
-      setDraftReservation(null)
+      closeBookingReview()
       window.alert('Your reservation request was submitted. The amount due now is 50% of court fees plus the full equipment cost. Your reservation is pending admin approval.')
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'Could not complete the reservation.')
+    } finally {
+      setIsSubmittingReservation(false)
     }
   }
 
@@ -801,10 +985,13 @@ export function App() {
       {currentUser && isManagingAccount ? (
         <AccountProfileView
           profile={accountProfile}
+          canDeleteAccount={currentUser.role === 'admin'}
+          isDeletingAccount={isDeletingAdminAccount}
           error={profileError}
           message={profileMessage}
           onChange={(field, value) => setAccountProfile((previous) => ({ ...previous, [field]: value }))}
           onSubmit={handleProfileSave}
+          onDeleteAccount={() => void handleDeleteAdminAccount()}
         />
       ) : !currentUser ? (
         <AuthenticationView
@@ -965,6 +1152,9 @@ export function App() {
                       <p>{formatDate(booking.date)}{bookingSlots(booking).length > 0 ? ` · ${slotSummary(bookingSlots(booking))}` : ''} · {booking.sport}</p>
                       {bookingAddOns(booking) ? <p className="muted">{bookingAddOns(booking)}</p> : null}
                       {booking.totalPrice != null ? <p className="muted">Total PHP {booking.totalPrice.toFixed(2)} · Amount due now PHP {booking.deposit.toFixed(2)}</p> : null}
+                      {booking.paymentBank ? <p>Payment bank/provider: {booking.paymentBank}</p> : null}
+                      {booking.paymentReference ? <p>Payment reference: {booking.paymentReference}</p> : null}
+                      {booking.paymentReference ? <p><a href={`/api/bookings/${encodeURIComponent(booking.id)}/payment-proof`} target="_blank" rel="noreferrer">View payment screenshot</a></p> : null}
                       <p className={`status status--${booking.status}`}>Status: {bookingStatusLabel(booking.status)}</p>
                       <ReservationTimeline booking={booking} />
                     </div>
@@ -1016,6 +1206,51 @@ export function App() {
           </aside>
           </div>
 
+          <section className="panel payment-qr-admin-panel" id="admin-payment-qr">
+            <div className="panel-header">
+              <div>
+                <h2>Player payment QR code</h2>
+                <p className="muted">Replace the QR image shown in payment review, or remove it. PNG, JPEG, or WebP up to 2 MB.</p>
+              </div>
+            </div>
+            {!paymentQrLoaded ? <p className="muted">Loading current QR code…</p> : null}
+            {paymentQrLoaded && paymentQrImage ? (
+              <img className="payment-qr admin-payment-qr" src={paymentQrImage} alt="Current player payment QR code" />
+            ) : null}
+            {paymentQrLoaded && !paymentQrImage && !paymentQrError ? (
+              <p className="muted">No QR code is configured. Players will not see a QR image in payment review.</p>
+            ) : null}
+            <label className="payment-field">
+              Upload replacement QR code
+              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handlePaymentQrFileChange} />
+            </label>
+            {pendingPaymentQrFileName ? <p className="muted">Selected: {pendingPaymentQrFileName}</p> : null}
+            {pendingPaymentQrImage ? (
+              <img className="payment-qr admin-payment-qr" src={pendingPaymentQrImage} alt="Preview of replacement payment QR code" />
+            ) : null}
+            {paymentQrError ? <p className="auth-error" role="alert">{paymentQrError}</p> : null}
+            <div className="payment-buttons">
+              <button
+                type="button"
+                className="primary"
+                disabled={!pendingPaymentQrImage || isSavingPaymentQr}
+                onClick={() => {
+                  if (pendingPaymentQrImage) void updatePaymentQr(pendingPaymentQrImage)
+                }}
+              >
+                {isSavingPaymentQr ? 'Saving QR code…' : 'Save QR code'}
+              </button>
+              <button
+                type="button"
+                className="secondary danger"
+                disabled={!paymentQrImage || isSavingPaymentQr}
+                onClick={handleRemovePaymentQr}
+              >
+                Remove QR code
+              </button>
+            </div>
+          </section>
+
           <section className="panel report-panel" id="admin-reports">
             <div className="panel-header">
               <div>
@@ -1055,7 +1290,7 @@ export function App() {
                 <li>Check the availability schedule for free courts and times.</li>
                 <li>In <strong>Choose a start time, end time, and court</strong>, select a start time, end time, and court.</li>
                 <li>For Badminton, optionally add racket rentals or shuttlecocks.</li>
-                <li>Select <strong>Review reservation</strong>, check the payment summary, then confirm your reservation.</li>
+                <li>Select <strong>Review reservation</strong>, enter the bank/provider and reference number, and attach your payment screenshot before submitting.</li>
                 <li>Wait for an admin to approve the request. Approved reservations are marked in <strong>My reservations</strong>.</li>
               </ol>
             </details>
@@ -1345,10 +1580,10 @@ export function App() {
           </section>
 
           {draftReservation && (
-            <div className="payment-overlay" onClick={() => setDraftReservation(null)}>
+            <div className="payment-overlay" onClick={closeBookingReview}>
               <aside className="payment-panel panel" role="dialog" aria-modal="true" aria-labelledby="payment-dialog-title" onClick={(e) => e.stopPropagation()}>
               <h2 id="payment-dialog-title">Reservation review</h2>
-              <p className="muted">Submitting creates a reservation request; payment is handled separately. Half of court fees and the full equipment cost are due now.</p>
+              <p className="muted">Submitting creates a reservation request for admin review. Half of court fees and the full equipment cost are due now; enter your payment details and attach the screenshot.</p>
               {draftReservation.slots.length > 0
                 ? <p>Hourly rate: PHP {HOURLY_RATES[draftReservation.sport as keyof typeof HOURLY_RATES]} per hour.</p>
                 : <p>Equipment-only reservation; no court booking included.</p>}
@@ -1386,25 +1621,74 @@ export function App() {
               <section className="reservation-payment" aria-labelledby="reservation-payment-title">
                 <h3 id="reservation-payment-title">Pay your down payment</h3>
                 <p>
-                  Pay PHP {draftReservation.deposit.toFixed(2)} by scanning the InstaPay QR code
-                  or using this number in your online payment app:
+                  Pay PHP {draftReservation.deposit.toFixed(2)} {paymentQrImage
+                    ? 'by scanning the QR code or using this number in your online payment app:'
+                    : 'using this number in your online payment app:'}
                 </p>
                 <p className="payment-number">09399502695</p>
-                <img
-                  className="payment-qr"
-                  src="/payment-qr.png"
-                  alt="InstaPay QR code for paying the reservation down payment"
-                />
+                {paymentQrImage ? (
+                  <img className="payment-qr" src={paymentQrImage} alt="QR code for paying the reservation down payment" />
+                ) : paymentQrLoaded ? (
+                  <p className="muted" role="status">No payment QR code is currently available.</p>
+                ) : (
+                  <p className="muted" role="status">Loading payment QR code…</p>
+                )}
+                {paymentQrError ? <p className="auth-error" role="alert">{paymentQrError}</p> : null}
                 <p className="muted">
                   Transfer fees may apply. Confirm the recipient details in your payment app.
                   Payment is handled separately and is not verified by this site.
                 </p>
               </section>
 
-              <div className="payment-buttons">
-                <button className="primary" onClick={submitReservation}>Submit reservation request</button>
-                <button className="secondary" onClick={() => setDraftReservation(null)}>Cancel</button>
-              </div>
+              <form className="payment-details-form" onSubmit={(event) => {
+                event.preventDefault()
+                void submitReservation()
+              }}>
+                <label className="payment-field">
+                  Bank or payment provider name <span aria-hidden="true">*</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={paymentBank}
+                    onInput={(event) => setPaymentBank((event.currentTarget as HTMLInputElement).value)}
+                    autoComplete="organization"
+                    placeholder="e.g. GCash or your bank"
+                  />
+                </label>
+                <label className="payment-field">
+                  Payment reference number <span aria-hidden="true">*</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={paymentReference}
+                    onInput={(event) => setPaymentReference((event.currentTarget as HTMLInputElement).value)}
+                    autoComplete="off"
+                    placeholder="Enter the reference number from your receipt"
+                  />
+                </label>
+                <label className="payment-field">
+                  Payment screenshot <span aria-hidden="true">*</span>
+                  <input
+                    type="file"
+                    required
+                    accept="image/png,image/jpeg,image/webp"
+                    aria-describedby="payment-proof-help"
+                    onChange={handlePaymentProofChange}
+                  />
+                </label>
+                <p id="payment-proof-help" className="muted">
+                  PNG, JPEG, or WebP; maximum 2 MB. {paymentProofFileName ? `Selected: ${paymentProofFileName}` : ''}
+                </p>
+                {paymentProofError ? <p className="auth-error" role="alert">{paymentProofError}</p> : null}
+                <div className="payment-buttons">
+                  <button className="primary" type="submit" disabled={isSubmittingReservation}>
+                    {isSubmittingReservation ? 'Submitting…' : 'Submit reservation request'}
+                  </button>
+                  <button className="secondary" type="button" onClick={closeBookingReview}>Cancel</button>
+                </div>
+              </form>
               </aside>
             </div>
           )}

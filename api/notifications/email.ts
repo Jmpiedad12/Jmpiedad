@@ -21,9 +21,24 @@ type ReservationBooking = {
   racketRental?: boolean
   racketRentalQuantity?: number
   shuttlecockQuantity?: number
+  paymentBank?: string
+  paymentReference?: string
+  paymentProof?: string
 }
 
-export const sendEmailNotification = async (to: string, subject: string, text: string) => {
+type EmailAttachment = {
+  filename: string
+  content: string
+  encoding: 'base64'
+  contentType: string
+}
+
+export const sendEmailNotification = async (
+  to: string,
+  subject: string,
+  text: string,
+  attachments?: EmailAttachment[],
+) => {
   const host = process.env.SMTP_HOST || 'smtp.gmail.com'
   const port = Number(process.env.SMTP_PORT || 465)
   const user = process.env.SMTP_USER
@@ -48,7 +63,7 @@ export const sendEmailNotification = async (to: string, subject: string, text: s
   })
 
   try {
-    await transporter.sendMail({ from, to, subject, text })
+    await transporter.sendMail({ from, to, subject, text, attachments })
   } catch (error) {
     console.error('Google SMTP email delivery failed:', error)
     throw emailConfigurationError('Google SMTP could not send the email. Check SMTP_USER, SMTP_PASS, SMTP_HOST, and SMTP_PORT.')
@@ -121,10 +136,20 @@ export const notifyAdminsOfNewReservation = async (
     `Add-ons: ${addOns}`,
     `Total: PHP ${(booking.totalPrice ?? 0).toFixed(2)}`,
     `Amount due now: PHP ${booking.deposit.toFixed(2)}`,
+    `Payment bank/provider: ${booking.paymentBank || 'Not provided'}`,
+    `Payment reference: ${booking.paymentReference || 'Not provided'}`,
+    booking.paymentProof ? 'Payment screenshot: attached' : 'Payment screenshot: not provided',
     'Status: Pending approval',
   ].join('\n')
+  const proofMatch = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(booking.paymentProof || '')
+  const attachments: EmailAttachment[] = proofMatch ? [{
+    filename: `payment-proof-${booking.id}.${proofMatch[1] === 'jpeg' ? 'jpg' : proofMatch[1]}`,
+    content: proofMatch[2],
+    encoding: 'base64',
+    contentType: `image/${proofMatch[1]}`,
+  }] : []
   const results = await Promise.allSettled(recipients.map((recipient) => (
-    sendEmailNotification(recipient, `New Red Court reservation ${booking.id}`, text)
+    sendEmailNotification(recipient, `New Red Court reservation ${booking.id}`, text, attachments)
   )))
   const failures = results.filter((result) => result.status === 'rejected')
   for (const failure of failures) {

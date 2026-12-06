@@ -7,6 +7,7 @@ import { getAccounts, saveAccounts, supabase } from './auth/supabase.js'
 import { sendSignupOtp, verifySignupOtp } from './auth/supabase-auth.js'
 import { notifyAdminsOfNewReservation, sendEmailNotification } from './notifications/email.js'
 import { latestBookingDate, manilaToday } from '../shared/booking-window.js'
+import { parsePaymentDetails, parsePaymentImage } from '../shared/payment-details.js'
 
 const SESSION_DURATION = 8 * 60 * 60 * 1000
 const ADMIN_LIMIT = 5
@@ -41,12 +42,20 @@ type Booking = {
   racketRental: boolean
   racketRentalQuantity?: number
   shuttlecockQuantity: number
+  paymentBank?: string
+  paymentReference?: string
+  paymentProof?: string
   status: string
   createdAt: string
   statusUpdatedAt?: string
   statusHistory: { status: string; at: string; message: string }[]
   refundIssued: boolean
   [key: string]: unknown
+}
+const withoutPaymentProof = (booking: Booking): Booking => {
+  const result = { ...booking }
+  delete result.paymentProof
+  return result
 }
 type Account = {
   username: string
@@ -216,6 +225,26 @@ const readPasswordResetChallenge = async (email: string): Promise<PasswordResetC
   return challenge && typeof challenge === 'object' ? challenge : null
 }
 
+const readPaymentQr = async (): Promise<string | null> => {
+  const { data, error } = await supabase
+    .from('app_data')
+    .select('value')
+    .eq('key', 'payment_qr')
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return '/payment-qr.png'
+  const qrImage = parseJson(data.value)
+  if (qrImage !== null && typeof qrImage !== 'string') throw new Error('The saved payment QR code is invalid.')
+  return qrImage
+}
+
+const savePaymentQr = async (qrImage: string | null) => {
+  const { error } = await supabase
+    .from('app_data')
+    .upsert({ key: 'payment_qr', value: JSON.stringify(qrImage) }, { onConflict: 'key' })
+  if (error) throw error
+}
+
 const savePasswordResetChallenge = async (email: string, challenge: PasswordResetChallenge) => {
   const { error } = await supabase
     .from('app_data')
@@ -305,7 +334,7 @@ const readBody = async (request: IncomingMessage): Promise<Record<string, any>> 
   let body = ''
   for await (const chunk of request) {
     body += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
-    if (body.length > 16_384) throw Object.assign(new Error('Request is too large.'), { status: 413 })
+    if (body.length > 3 * 1024 * 1024) throw Object.assign(new Error('Request is too large.'), { status: 413 })
   }
   let parsed: unknown
   try {
@@ -492,10 +521,49 @@ const handler = async (request: IncomingMessage, response: ServerResponse) => {
       return sendJson(response, 200, { status: 'API working' })
     }
 
+    if (route === 'GET /api/payment-qr') {
+      return sendJson(response, 200, { qrImage: await readPaymentQr() })
+    }
+
+    if (route === 'PUT /api/admin/payment-qr') {
+      const session = await readSession(request)
+      if (session?.account.role !== 'admin') return sendJson(response, 403, { error: 'Admin access required.' })
+      const body = await readBody(request)
+      const qrImage = body.qrImage === null ? null : parsePaymentImage(body.qrImage, 'payment QR code')
+      await savePaymentQr(qrImage)
+      return sendJson(response, 200, { qrImage })
+    }
+
     if (route === 'GET /api/blocks') {
       const session = await readSession(request)
       if (!session) return sendJson(response, 401, { error: 'Sign in to view the court schedule.' })
       return sendJson(response, 200, { blocks: await readBlocks() })
+    }
+
+    const paymentProofAction = request.method === 'GET'
+      ? pathname.match(/^\/api\/bookings\/([^/]+)\/payment-proof$/)
+      : null
+    if (paymentProofAction) {
+      const session = await readSession(request)
+      if (session?.account.role !== 'admin') return sendJson(response, 403, { error: 'Admin access required.' })
+      const { data, error } = await supabase
+        .from('app_bookings')
+        .select('record')
+        .eq('id', decodeURIComponent(paymentProofAction[1]))
+        .maybeSingle()
+      if (error) throw error
+      if (!data) return sendJson(response, 404, { error: 'Reservation not found.' })
+      const booking = parseJson(data.record) as Booking
+      const proofMatch = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(booking.paymentProof || '')
+      if (!proofMatch) return sendJson(response, 404, { error: 'Payment screenshot not found.' })
+      response.writeHead(200, {
+        'Content-Type': `image/${proofMatch[1]}`,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': 'inline',
+      })
+      response.end(Buffer.from(proofMatch[2], 'base64'))
+      return
     }
 
     if (route === 'POST /api/admin/blocks') {
@@ -548,11 +616,22 @@ const handler = async (request: IncomingMessage, response: ServerResponse) => {
       ]))
       return sendJson(response, 200, {
         bookings: session.account.role === 'admin'
-          ? bookings.map((booking) => ({
-              ...booking,
-              playerName: playerNames.get(booking.user.toLowerCase()) || booking.user,
-            }))
-          : bookings.map((booking) => booking.user === session.account.username ? booking : { ...booking, user: '' }),
+          ? bookings.map((booking) => {
+              const bookingDetails = withoutPaymentProof(booking)
+              return {
+                ...bookingDetails,
+                playerName: playerNames.get(booking.user.toLowerCase()) || booking.user,
+              }
+            })
+          : bookings.map((booking) => {
+              const bookingDetails = withoutPaymentProof(booking)
+              if (booking.user === session.account.username) return bookingDetails
+              const publicBooking = { ...bookingDetails, user: '' }
+              delete publicBooking.paymentBank
+              delete publicBooking.paymentReference
+              delete publicBooking.paymentProof
+              return publicBooking
+            }),
       })
     }
 
@@ -566,6 +645,7 @@ const handler = async (request: IncomingMessage, response: ServerResponse) => {
       }
 
       const body = await readBody(request)
+      const paymentDetails = parsePaymentDetails(body.paymentBank, body.paymentReference, body.paymentProof)
       const date = String(body.date || '')
       const sport = String(body.sport || '')
       const slots = body.slots
@@ -611,6 +691,7 @@ const handler = async (request: IncomingMessage, response: ServerResponse) => {
         racketRental: racketRentalQuantity > 0,
         racketRentalQuantity,
         shuttlecockQuantity,
+        ...paymentDetails,
         status: 'pending',
         createdAt,
         statusUpdatedAt: createdAt,
@@ -631,7 +712,7 @@ const handler = async (request: IncomingMessage, response: ServerResponse) => {
         }
         throw error
       }
-      return sendJson(response, 201, { booking })
+      return sendJson(response, 201, { booking: withoutPaymentProof(booking) })
     }
 
     if (route === 'POST /api/bookings/import-legacy') {
@@ -752,7 +833,7 @@ const handler = async (request: IncomingMessage, response: ServerResponse) => {
         const account = (await readAccounts()).find((item) => item.username.toLowerCase() === booking.user.toLowerCase())
         if (account) await notifyBookingStatus(booking, account)
       }
-      return sendJson(response, 200, { booking })
+      return sendJson(response, 200, { booking: withoutPaymentProof(booking) })
     }
 
     if (route === 'GET /api/auth/session') {
@@ -1054,6 +1135,36 @@ const handler = async (request: IncomingMessage, response: ServerResponse) => {
         const { error } = await supabase.from('app_sessions').delete().eq('token', session.token)
         if (error) throw error
       }
+      return sendJson(response, 200, { ok: true }, {
+        'Set-Cookie': 'redcourt_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0',
+      })
+    }
+
+    if (route === 'DELETE /api/auth/account') {
+      const session = await readSession(request)
+      if (session?.account.role !== 'admin') return sendJson(response, 403, { error: 'Admin access required.' })
+      const configuredAdmin = process.env.ADMIN_USERNAME?.trim()
+      if (configuredAdmin?.toLowerCase() === session.account.username.toLowerCase()) {
+        return sendJson(response, 409, { error: 'This account is configured as the server bootstrap admin. Remove ADMIN_USERNAME and ADMIN_PASSWORD before deleting it.' })
+      }
+
+      const accounts = await readAccounts()
+      const accountIndex = accounts.findIndex((account) => (
+        account.username === session.account.username && account.role === 'admin'
+      ))
+      if (accountIndex === -1) return sendJson(response, 401, { error: 'Admin account not found.' })
+      if (accounts.filter((account) => account.role === 'admin').length <= 1) {
+        return sendJson(response, 409, { error: 'At least one active admin account must remain.' })
+      }
+
+      const { error } = await supabase
+        .from('app_sessions')
+        .delete()
+        .eq('username', session.account.username)
+        .eq('role', 'admin')
+      if (error) throw error
+      accounts.splice(accountIndex, 1)
+      await saveAccounts(accounts)
       return sendJson(response, 200, { ok: true }, {
         'Set-Cookie': 'redcourt_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0',
       })

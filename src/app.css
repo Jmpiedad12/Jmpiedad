@@ -162,6 +162,19 @@ button:disabled {
   margin-top: 0;
 }
 
+.delete-account-section {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.delete-account-section h3,
+.delete-account-section p {
+  margin: 0;
+}
+
 .auth-layout {
   grid-template-columns: 1.3fr 0.7fr;
 }
@@ -813,6 +826,31 @@ select {
 .payment-buttons {
   display: flex;
   gap: 0.8rem;
+}
+
+.payment-details-form {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.payment-qr-admin-panel {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.admin-payment-qr {
+  margin: 0;
+}
+
+.payment-field {
+  display: grid;
+  gap: 0.45rem;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.payment-field span {
+  color: #f87171;
 }
 
 .quick-booking-bar {

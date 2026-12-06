@@ -23,6 +23,9 @@ export type Booking = {
   racketRental?: boolean
   racketRentalQuantity?: number
   shuttlecockQuantity?: number
+  paymentBank?: string
+  paymentReference?: string
+  paymentProof?: string
   status: string
   createdAt?: string
   statusHistory?: { status: string; at: string; message: string }[]

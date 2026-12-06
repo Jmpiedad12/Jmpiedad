@@ -51,7 +51,13 @@ Reservation approval/rejection emails use the same SMTP sender. Configure
 and `SMTP_PORT` in both environments. Redeploy after changing Vercel environment
 variables. Supabase's SMTP settings are not used by this custom OTP delivery flow.
 New reservation requests are also emailed to active admins who have an email address
-saved to their account profile. Admin booking alerts use these same SMTP settings.
+saved to their account profile. Players must provide the payment bank/provider, transfer
+reference, and a PNG, JPEG, or WebP screenshot (up to 2 MB); admin alerts include the
+bank and reference and attach the screenshot. Admin booking alerts use these same SMTP settings.
+Admins can replace or remove the payment QR code from the dashboard; the current image is
+stored with the app data, and the bundled QR is used until an admin changes it. Admins can
+delete their own account from Manage account, but the last active admin and an admin
+configured with `ADMIN_USERNAME` cannot be deleted.
 Reservation SMS notifications still use Twilio environment variables.
 Reservation status updates are saved to each booking and shown in the player reservation
 timeline. Vercel routes `/api/*` requests through the Supabase-backed API function.
