@@ -1143,7 +1143,7 @@ export function App() {
               </div>
               {bookingSyncNotice ? <p className="auth-error" role="status">{bookingSyncNotice}</p> : null}
 
-              <div className="reservation-list">
+              <div className="reservation-list reservation-list--scroll" role="region" aria-label="Reservation requests" tabIndex={0}>
                 {adminReservations.map((booking) => (
                   <div key={booking.id} className={`reservation-card reservation-card--${booking.status}`}>
                     <div>
@@ -1549,7 +1549,7 @@ export function App() {
               <h2>Your reservations</h2>
             </div>
 
-            <div className="reservation-list">
+            <div className="reservation-list reservation-list--scroll" role="region" aria-label="Your reservations" tabIndex={0}>
               {myReservations.length === 0 ? (
                 <p className="empty-state">No reservations yet. Start by selecting a court and time.</p>
               ) : (

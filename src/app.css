@@ -900,6 +900,13 @@ select {
   gap: 0.9rem;
 }
 
+.reservation-list--scroll {
+  max-height: min(60vh, 32rem);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding-right: 0.35rem;
+}
+
 .admin-requests-panel {
   align-self: start;
 }
