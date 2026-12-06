@@ -853,6 +853,11 @@ select {
   color: #f87171;
 }
 
+.payment-field input[aria-invalid="true"] {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.18);
+}
+
 .quick-booking-bar {
   position: fixed;
   z-index: 30;

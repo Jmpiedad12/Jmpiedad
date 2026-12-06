@@ -245,6 +245,7 @@ export function App() {
   const selectedCourtHours = selectedSlots.reduce((total, slot) => total + bookingSlotHours(slot), 0)
   const totalPayment = hourlyRate * selectedCourtHours + racketRentalTotal + shuttlecockTotal
   const amountDueNow = hourlyRate * selectedCourtHours / 2 + racketRentalTotal + shuttlecockTotal
+  const paymentDetailsComplete = Boolean(paymentBank.trim() && paymentReference.trim() && paymentProof)
   const canReviewReservation = selectedSlots.length > 0 || (selectedSport === 'Badminton' && (racketRentalQuantity > 0 || shuttlecockQuantity > 0))
 
   const slotReservation = (courtId: number, date: string, time: string, durationMinutes = 60) =>
@@ -1650,6 +1651,7 @@ export function App() {
                     type="text"
                     required
                     maxLength={120}
+                    aria-invalid={!paymentBank.trim()}
                     value={paymentBank}
                     onInput={(event) => setPaymentBank((event.currentTarget as HTMLInputElement).value)}
                     autoComplete="organization"
@@ -1662,6 +1664,7 @@ export function App() {
                     type="text"
                     required
                     maxLength={120}
+                    aria-invalid={!paymentReference.trim()}
                     value={paymentReference}
                     onInput={(event) => setPaymentReference((event.currentTarget as HTMLInputElement).value)}
                     autoComplete="off"
@@ -1675,6 +1678,7 @@ export function App() {
                     required
                     accept="image/png,image/jpeg,image/webp"
                     aria-describedby="payment-proof-help"
+                    aria-invalid={!paymentProof}
                     onChange={handlePaymentProofChange}
                   />
                 </label>
@@ -1682,8 +1686,11 @@ export function App() {
                   PNG, JPEG, or WebP; maximum 2 MB. {paymentProofFileName ? `Selected: ${paymentProofFileName}` : ''}
                 </p>
                 {paymentProofError ? <p className="auth-error" role="alert">{paymentProofError}</p> : null}
+                {!paymentDetailsComplete ? (
+                  <p className="auth-error" role="status">Complete the bank/provider, reference number, and screenshot fields to enable submission.</p>
+                ) : null}
                 <div className="payment-buttons">
-                  <button className="primary" type="submit" disabled={isSubmittingReservation}>
+                  <button className="primary" type="submit" disabled={isSubmittingReservation || !paymentDetailsComplete}>
                     {isSubmittingReservation ? 'Submitting…' : 'Submit reservation request'}
                   </button>
                   <button className="secondary" type="button" onClick={closeBookingReview}>Cancel</button>
